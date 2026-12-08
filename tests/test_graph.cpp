@@ -4,6 +4,7 @@
 #include "project/graph.h"
 
 #include <algorithm>
+#include <stdexcept>
 #include <vector>
 
 TEST_CASE("Graph starts empty") {
@@ -116,10 +117,7 @@ TEST_CASE("Graph detects paths and shortest routes") {
     REQUIRE_FALSE(graph.hasPath("D", "A"));
 
     auto path = graph.shortestPath("A", "D");
-    REQUIRE_FALSE(path.empty());
-    REQUIRE(path.front() == "A");
-    REQUIRE(path.back() == "D");
-    REQUIRE((path.size() == 2u || path.size() == 3u));
+    REQUIRE(path == std::vector<std::string>({"A", "B", "D"}));
 }
 
 TEST_CASE("Graph finds strongly connected components") {
@@ -135,9 +133,13 @@ TEST_CASE("Graph finds strongly connected components") {
     graph.addEdge("E", "D");
 
     auto sccs = graph.stronglyConnectedComponents();
-    REQUIRE_FALSE(sccs.empty());
-    REQUIRE((sccs.size() == 2u || sccs.size() == 3u));
-    REQUIRE(graph.isStronglyConnected() == false);
+    for (auto& component : sccs) {
+        std::sort(component.begin(), component.end());
+    }
+    std::sort(sccs.begin(), sccs.end());
+    REQUIRE(sccs == std::vector<std::vector<std::string>>(
+                        {{"A", "B", "C"}, {"D", "E"}}));
+    REQUIRE_FALSE(graph.isStronglyConnected());
 }
 
 TEST_CASE("Graph reports disconnected nodes correctly") {
@@ -163,4 +165,60 @@ TEST_CASE("Graph edge and vertex queries handle missing values") {
     REQUIRE((graph.weight("A", "B") == 0 || !graph.containsEdge("A", "B")));
     REQUIRE(graph.inDegree("Z") == 0u);
     REQUIRE(graph.outDegree("Z") == 0u);
+}
+
+TEST_CASE("Graph shortest path minimizes weight and handles negative cycles") {
+    Graph graph;
+    graph.addEdge("A", "B", 4);
+    graph.addEdge("A", "C", 10);
+    graph.addEdge("C", "B", -8);
+    graph.addEdge("B", "D", 3);
+    graph.addEdge("A", "E", 5);
+    graph.addEdge("E", "F", -2);
+    graph.addEdge("F", "E", 1);
+
+    REQUIRE(graph.shortestPath("A", "D") ==
+            std::vector<std::string>({"A", "C", "B", "D"}));
+    REQUIRE_THROWS_AS(graph.shortestPath("A", "F"), std::domain_error);
+    REQUIRE(graph.shortestPath("A", "B") ==
+            std::vector<std::string>({"A", "C", "B"}));
+}
+
+TEST_CASE("Strong connectivity includes isolated vertices and handles boundaries") {
+    Graph empty;
+    REQUIRE(empty.stronglyConnectedComponents().empty());
+    REQUIRE_FALSE(empty.isStronglyConnected());
+
+    Graph single;
+    single.addVertex("A");
+    REQUIRE(single.stronglyConnectedComponents() ==
+            std::vector<std::vector<std::string>>({{"A"}}));
+    REQUIRE(single.isStronglyConnected());
+
+    Graph disconnected;
+    disconnected.addVertex("A");
+    disconnected.addVertex("B");
+    auto components = disconnected.stronglyConnectedComponents();
+    for (auto& component : components) {
+        std::sort(component.begin(), component.end());
+    }
+    std::sort(components.begin(), components.end());
+    REQUIRE(components == std::vector<std::vector<std::string>>({{"A"}, {"B"}}));
+    REQUIRE_FALSE(disconnected.isStronglyConnected());
+}
+
+TEST_CASE("Directed degree and removal operations preserve edge data") {
+    Graph graph;
+    graph.addEdge("A", "B", 7);
+    graph.addEdge("C", "B", 2);
+    graph.addEdge("B", "B", 5);
+
+    REQUIRE(graph.inDegree("B") == 3u);
+    REQUIRE(graph.outDegree("B") == 1u);
+    REQUIRE_FALSE(graph.hasPath("B", "A"));
+    REQUIRE(graph.removeEdge("A", "B"));
+    REQUIRE(graph.weight("A", "B") == 0);
+    REQUIRE(graph.removeVertex("B"));
+    REQUIRE(graph.edgeCount() == 0u);
+    REQUIRE(graph.vertexCount() == 2u);
 }
